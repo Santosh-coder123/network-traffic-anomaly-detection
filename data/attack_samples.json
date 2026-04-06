@@ -1,0 +1,82 @@
+{
+    "_description": "Predefined attack simulation samples for the Network Anomaly Detection dashboard. Paste any 'payload' array into the 'Test a JSON Sample' textarea and click 'Send to /predict'.",
+    "samples": {
+        "1_normal_web_browsing": {
+            "label": "Normal Web Browsing",
+            "expected_result": "NORMAL / LOW",
+            "description": "Standard HTTPS browsing session. Small packets, common ports, safe protocol.",
+            "payload": [
+                {
+                    "0": "192.168.1.45",
+                    "1": "93.184.216.34",
+                    "2": "TCP",
+                    "3": 54320,
+                    "4": 443,
+                    "5": 850
+                }
+            ]
+        },
+        "2_ddos_attack": {
+            "label": "DDoS Attack Simulation",
+            "expected_result": "ANOMALY / HIGH",
+            "description": "Volumetric UDP flood from spoofed source. Extremely large packet, high packet count, targets port 80.",
+            "payload": [
+                {
+                    "0": "198.51.100.1",
+                    "1": "10.0.0.5",
+                    "2": "UDP",
+                    "3": 0,
+                    "4": 80,
+                    "5": 65000,
+                    "6": 9500,
+                    "7": 0.001
+                }
+            ]
+        },
+        "3_port_scanning": {
+            "label": "Port Scanning Attack",
+            "expected_result": "ANOMALY / MEDIUM-HIGH",
+            "description": "TCP SYN scan probing uncommon ports. Very small packet (SYN has no payload), unusual ephemeral dest port.",
+            "payload": [
+                {
+                    "0": "203.0.113.77",
+                    "1": "192.168.1.1",
+                    "2": "TCP",
+                    "3": 41337,
+                    "4": 8888,
+                    "5": 44
+                }
+            ]
+        },
+        "4_botnet_traffic": {
+            "label": "Botnet C2 Communication",
+            "expected_result": "ANOMALY / MEDIUM-HIGH",
+            "description": "Bot checking in with a Command & Control server on a non-standard port. Unusual port, consistent small beacon packet.",
+            "payload": [
+                {
+                    "0": "192.168.2.100",
+                    "1": "185.220.101.45",
+                    "2": "TCP",
+                    "3": 52800,
+                    "4": 4444,
+                    "5": 128
+                }
+            ]
+        },
+        "5_data_exfiltration": {
+            "label": "Data Exfiltration Attempt",
+            "expected_result": "ANOMALY / HIGH",
+            "description": "Large outbound DNS payload tunnelling data out. Oversized DNS packet (>30KB) — classic DNS tunnelling exfiltration pattern.",
+            "payload": [
+                {
+                    "0": "10.10.0.22",
+                    "1": "8.8.8.8",
+                    "2": "UDP",
+                    "3": 54001,
+                    "4": 53,
+                    "5": 48000
+                }
+            ]
+        }
+    }
+}

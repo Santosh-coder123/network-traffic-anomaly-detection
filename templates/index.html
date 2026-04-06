@@ -1,0 +1,2152 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CyberGuard AI — Network Anomaly Detection</title>
+
+  <!-- Google Fonts: Inter (UI) + Poppins (headings) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap"
+    rel="stylesheet">
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <!-- External stylesheet -->
+  <link rel="stylesheet" href="/static/style.css">
+
+  <!-- Page-specific layout overrides (theme lives in /static/style.css) -->
+  <style>
+    /* Page padding & max-width */
+    body {
+      padding: 0 20px 50px;
+    }
+
+    /* Tight canvas height for chart cards */
+    canvas {
+      height: 300px !important;
+    }
+
+    /* Events table scrollable region */
+    #eventsTableWrap {
+      max-height: 280px;
+      overflow-y: auto;
+    }
+
+    /* Quick Legend layout */
+    .legend-grid {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .legend-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* Attack simulation button variants */
+    .btn-sim-normal {
+      background: linear-gradient(135deg, #064e3b, #065f46);
+      border: 1px solid #059669;
+      color: #6ee7b7;
+    }
+
+    .btn-sim-ddos {
+      background: linear-gradient(135deg, #7f1d1d, #991b1b);
+      border: 1px solid #dc2626;
+      color: #fca5a5;
+    }
+
+    .btn-sim-port {
+      background: linear-gradient(135deg, #78350f, #92400e);
+      border: 1px solid #d97706;
+      color: #fcd34d;
+    }
+
+    .btn-sim-botnet {
+      background: linear-gradient(135deg, #3b0764, #4c1d95);
+      border: 1px solid #7c3aed;
+      color: #ddd6fe;
+    }
+
+    .btn-sim-normal:hover,
+    .btn-sim-ddos:hover,
+    .btn-sim-port:hover,
+    .btn-sim-botnet:hover {
+      filter: brightness(1.12);
+    }
+
+    /* Note modal */
+    #noteModal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0, 0, 0, 0.75);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #noteModal.open {
+      display: flex;
+    }
+  </style>
+
+</head>
+
+<body>
+  <!-- Cyber Network Background Canvas -->
+  <canvas id="bgCanvas"
+    style="position:fixed; top:0; left:0; width:100%; height:100%; z-index:-1; pointer-events:none; opacity:0.45;"></canvas>
+
+  <!-- Overlay for Annotations -->
+  <div id="noteModal"
+    style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.7); z-index:1000; align-items:center; justify-content:center;">
+    <div style="background:#1e293b; padding:20px; border-radius:8px; width:300px; border:1px solid #334155;">
+      <h3 style="margin-top:0; color:#e2e8f0;">Add Analyst Note</h3>
+      <p id="modalEventId" style="font-size:10px; color:#64748b; font-family:monospace; margin-bottom:10px;"></p>
+      <textarea id="noteInput"
+        style="width:100%; height:80px; background:#0f172a; border:1px solid #334155; color:#fff; padding:8px; border-radius:4px;"></textarea>
+      <div style="display:flex; gap:10px; margin-top:10px; justify-content:flex-end;">
+        <button onclick="closeModal()" class="btn-secondary"
+          style="padding:5px 10px; cursor:pointer; width:auto;">Cancel</button>
+        <button onclick="saveNote()"
+          style="padding:5px 15px; background:#2563eb; color:white; border:none; border-radius:4px; cursor:pointer; width:auto;">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <h1>⚡ CyberGuard AI</h1>
+  <div class="subtitle">
+    Network Traffic Anomaly Detection &nbsp;·&nbsp; Real-time SOC Dashboard
+  </div>
+
+  <!-- ── Dataset Overview Stats Bar ───────────────────────────────────────── -->
+  <div id="datasetStatsBar" style="
+      max-width:1500px; margin:0 auto 18px auto;
+      background:#020617; border:1px solid #1f2937;
+      border-radius:14px; padding:16px 20px;
+      box-shadow:0 8px 30px rgba(0,0,0,0.5);
+      position:relative;
+  ">
+    <!-- Loading overlay —— shown while Analyze Dataset is running -->
+    <div id="analyzeOverlay">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div class="spinner" style="width:22px;height:22px;border-width:3px;"></div>
+        <span style="font-size:14px;font-weight:600;color:#a5b4fc;">Analyzing dataset…</span>
+      </div>
+      <div id="overlayProgress" style="font-size:11px;color:#5e789a;">Fetching ML predictions &amp; analytics</div>
+      <div style="width:200px;height:3px;background:#0e2238;border-radius:99px;overflow:hidden;margin-top:4px;">
+        <div id="overlayProgressBar"
+          style="height:100%;width:0%;background:linear-gradient(90deg,#3b82f6,#818cf8);border-radius:99px;transition:width .4s ease;">
+        </div>
+      </div>
+    </div>
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <div style="font-size:13px; font-weight:600; color:#a5b4fc;">📊 Dataset Overview — <span id="dsFile"
+          style="font-size:11px;color:#6b7280;">data/network_traffic.json</span></div>
+      <div id="dsTimeRange" style="font-size:10px; color:#4b5563;"></div>
+    </div>
+
+    <!-- Stat chips row -->
+    <div style="display:flex; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+
+      <div class="ds-chip"
+        style="background:#0f172a;border:1px solid #1f2937;border-radius:10px;padding:10px 16px;flex:1;min-width:110px;">
+        <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">Total
+          Records</div>
+        <div id="dsTotal" style="font-size:22px;font-weight:700;color:#e5e7eb;">—</div>
+      </div>
+
+      <div class="ds-chip"
+        style="background:#0f172a;border:1px solid #16a34a;border-radius:10px;padding:10px 16px;flex:1;min-width:110px;box-shadow:0 0 10px rgba(34,197,94,.15);">
+        <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">
+          Normal</div>
+        <div id="dsNormal" style="font-size:22px;font-weight:700;color:#4ade80;">—</div>
+      </div>
+
+      <div class="ds-chip"
+        style="background:#0f172a;border:1px solid #dc2626;border-radius:10px;padding:10px 16px;flex:1;min-width:110px;box-shadow:0 0 10px rgba(239,68,68,.15);">
+        <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">
+          Anomalies</div>
+        <div id="dsAnomalies" style="font-size:22px;font-weight:700;color:#f87171;">—</div>
+      </div>
+
+      <div class="ds-chip"
+        style="background:#0f172a;border:1px solid #f59e0b;border-radius:10px;padding:10px 16px;flex:1;min-width:110px;box-shadow:0 0 10px rgba(245,158,11,.1);">
+        <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">
+          Anomaly Rate</div>
+        <div id="dsAnomalyRate" style="font-size:22px;font-weight:700;color:#fbbf24;">—</div>
+      </div>
+
+      <div class="ds-chip"
+        style="background:#0f172a;border:1px solid #1f2937;border-radius:10px;padding:10px 16px;flex:1;min-width:110px;">
+        <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">Total
+          Bytes</div>
+        <div id="dsTotalBytes" style="font-size:22px;font-weight:700;color:#e5e7eb;">—</div>
+      </div>
+
+      <div class="ds-chip"
+        style="background:#0f172a;border:1px solid #1f2937;border-radius:10px;padding:10px 16px;flex:1;min-width:110px;">
+        <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">Avg
+          Bytes</div>
+        <div id="dsAvgBytes" style="font-size:22px;font-weight:700;color:#e5e7eb;">—</div>
+      </div>
+
+    </div>
+
+    <!-- Protocol + Top IPs row -->
+    <div style="display:flex; flex-wrap:wrap; gap:14px;">
+      <div style="flex:1; min-width:200px;">
+        <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">
+          Protocol Breakdown</div>
+        <div id="dsProtocols" style="display:flex;flex-wrap:wrap;gap:5px;">
+          <span style="color:#4b5563;font-size:11px;">Loading...</span>
+        </div>
+      </div>
+      <div style="flex:1; min-width:200px;">
+        <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">Top
+          Source IPs</div>
+        <div id="dsTopIPs" style="display:flex;flex-wrap:wrap;gap:5px;">
+          <span style="color:#4b5563;font-size:11px;">Loading...</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Analyze Dataset button (NEW — triggers full ML run) -->
+    <div style="margin-top:12px;display:flex;align-items:center;gap:10px;">
+      <button id="analyzeBtn" onclick="analyzeDataset()" style="padding:7px 18px;border-radius:8px;font-size:12px;font-weight:600;
+               background:linear-gradient(135deg,#1d4ed8,#7c3aed);color:#fff;
+               border:none;cursor:pointer;letter-spacing:.03em;">
+        🔍 Analyze Dataset
+      </button>
+      <span id="analyzeStatus" style="font-size:11px;color:#6b7280;"></span>
+    </div>
+
+    <!-- Top Anomalous IPs (shown after Analyze Dataset runs) -->
+    <div id="dsAnomalousBlock" style="display:none;margin-top:10px;">
+      <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px;">Top
+        Anomalous Source IPs (ML-detected)</div>
+      <div id="dsAnomalousIPList" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+    </div>
+
+    <!-- Charts row: Anomaly Doughnut + Protocol Bar (populated after Analyze Dataset) -->
+    <div id="dsChartsRow" style="display:none; margin-top:16px; display:none; gap:16px; flex-wrap:wrap;">
+      <div
+        style="flex:1; min-width:220px; background:#071628; border:1px solid #0e2238; border-radius:12px; padding:14px;">
+        <div style="font-size:10px;color:#5e789a;text-transform:uppercase;letter-spacing:.07em;margin-bottom:10px;">
+          Anomaly vs Normal</div>
+        <canvas id="anomalyDonut" style="height:200px !important;"></canvas>
+      </div>
+      <div
+        style="flex:2; min-width:260px; background:#071628; border:1px solid #0e2238; border-radius:12px; padding:14px;">
+        <div style="font-size:10px;color:#5e789a;text-transform:uppercase;letter-spacing:.07em;margin-bottom:10px;">
+          Protocol Distribution</div>
+        <canvas id="protocolBar" style="height:200px !important;"></canvas>
+      </div>
+    </div>
+
+    <!-- Charts row 2: Attack Pattern Pie + Bar (populated after Analyze Dataset) -->
+    <div id="dsAttackPatternRow" style="display:none; margin-top:16px; gap:16px; flex-wrap:wrap;">
+      <div
+        style="flex:1; min-width:220px; background:#071628; border:1px solid #0e2238; border-radius:12px; padding:14px;">
+        <div style="font-size:10px;color:#f87171;text-transform:uppercase;letter-spacing:.07em;margin-bottom:10px;">
+          Attack Pattern Distribution</div>
+        <canvas id="attackPatternPie" style="height:200px !important;"></canvas>
+      </div>
+      <div
+        style="flex:2; min-width:260px; background:#071628; border:1px solid #0e2238; border-radius:12px; padding:14px;">
+        <div style="font-size:10px;color:#f87171;text-transform:uppercase;letter-spacing:.07em;margin-bottom:10px;">Top
+          10 Attack Types</div>
+        <canvas id="attackPatternBar" style="height:200px !important;"></canvas>
+      </div>
+    </div>
+
+    <div id="dsError" style="display:none;color:#f87171;font-size:12px;margin-top:8px;"></div>
+  </div>
+  <!-- ── End Dataset Stats Bar ─────────────────────────────────────────── -->
+
+
+  <div class="wrap">
+
+
+    <!-- LEFT SIDE: graph + history -->
+    <div class="left">
+
+      <div class="card">
+        <div class="live-header">
+          <h2>Packet Size Over Time</h2>
+          <div class="live-indicator">
+            <span class="live-dot"></span>
+            <span>Live packets</span>
+          </div>
+        </div>
+        <div class="packet-stream">
+          <div class="packet-dot"></div>
+          <div class="packet-dot"></div>
+          <div class="packet-dot"></div>
+          <div class="packet-dot"></div>
+          <div class="packet-dot"></div>
+        </div>
+        <canvas id="trafficChart"></canvas>
+      </div>
+
+      <!-- ── Severity Timeline Chart (NEW) ──────────────────────────────── -->
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h2 style="margin:0;">Severity Timeline</h2>
+          <span style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;">Last 20
+            Events</span>
+        </div>
+        <canvas id="severityChart" style="height:180px !important;"></canvas>
+      </div>
+      <!-- ── End Severity Timeline ───────────────────────────────────────── -->
+
+      <div class="card">
+        <!-- ── History Search (NEW) ────────────────────────────────────────── -->
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px;">
+          <h2 style="margin:0; flex:1;">Recent Events (Last 5)</h2>
+          <input id="historySearch" type="text" placeholder="🔍 Filter by status, severity..."
+            oninput="filterHistory(this.value)" style="flex:1; background:#0f172a; border:1px solid #334155; border-radius:8px;
+                   color:#e5e7eb; padding:5px 10px; font-size:11px; outline:none;" />
+        </div>
+        <!-- ── End History Search ──────────────────────────────────────────── -->
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Status</th>
+              <th>Sev</th>
+              <th>Reason</th>
+              <th>Size</th>
+              <th>Note</th>
+            </tr>
+          </thead>
+          <tbody id="eventsBody"></tbody>
+        </table>
+
+        <!-- View full history button -->
+        <button class="view-history-btn" onclick="window.location.href='/history'">
+          View Full History →
+        </button>
+      </div>
+
+      <!-- ── Hourly Anomaly Heatmap (NEW) ───────────────────────────────── -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h2 style="margin:0;">Hourly Anomaly Pattern</h2>
+          <span style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:.06em;">Session · by
+            hour</span>
+        </div>
+        <canvas id="heatmapChart" style="height:160px !important;"></canvas>
+        <div id="heatmapEmpty" style="font-size:11px;color:#4b5563;text-align:center;padding:20px 0;">No anomalies in
+          session yet</div>
+      </div>
+      <!-- ── End Hourly Heatmap ─────────────────────────────────────────── -->
+
+    </div>
+
+    <!-- RIGHT SIDE: JSON input + friendly response -->
+    <div class="right">
+
+      <!-- Sidebar Content -->
+      <div class="card">
+        <div class="brand" style="margin-bottom: 20px;">
+          <div style="font-weight:600; letter-spacing:-0.5px;">CyberGuard AI</div>
+          <div style="font-size:10px; color:#64748b; text-transform:uppercase; letter-spacing:1px;">Network Monitor
+          </div>
+        </div>
+
+        <!-- Control Bar -->
+        <div class="control-bar">
+          <button id="pauseBtn" onclick="toggleStream()" class="btn-secondary"
+            style="flex:1; padding:8px; border-radius:6px; cursor:pointer; font-size:12px;">
+            ⏸ Pause Stream
+          </button>
+          <button onclick="window.open('/export?format=csv')" class="btn-secondary"
+            style="flex:1; padding:8px; border-radius:6px; cursor:pointer; font-size:12px;">
+            ⬇ Export CSV
+          </button>
+          <!-- ── Export JSON button (NEW) ── -->
+          <a href="/export?format=json" download="anomaly_events.json" style="flex:1; padding:8px; border-radius:6px; cursor:pointer; font-size:12px;
+                   background:#1f2937; color:#9ca3af; border:1px solid #374151;
+                   display:flex; align-items:center; justify-content:center;
+                   text-decoration:none; font-weight:600;">
+            ⬇ Export JSON
+          </a>
+        </div>
+
+        <hr style="border:0; border-top:1px solid #1f2937; margin:15px 0;">
+
+        <h2>Test a JSON Sample</h2>
+        <div class="small-hint">
+          Example (your feature format):
+          <span class="code-inline">0=src_ip, 1=dest_ip, 2=protocol, 3=src_port, 4=dest_port, 5=packet_size</span>
+        </div>
+
+        <textarea id="jsonInput">[
+  {
+    "0": "192.168.0.1",
+    "1": "192.168.0.2",
+    "2": "TCP",
+    "3": 1234,
+    "4": 80,
+    "5": 100
+  }
+]</textarea>
+
+        <button id="sendBtn" onclick="sendJson()">Send to /predict</button>
+        <div id="sendStatus" class="status-text"></div>
+
+        <div id="responseBox" class="response-card">
+          <span style="color:#6b7280;font-size:12px;">No request made yet.</span>
+        </div>
+
+        <!-- Sample buttons -->
+        <button onclick="fillSample('low')">Low Sample</button>
+        <button onclick="fillSample('medium')">Medium Sample</button>
+        <button onclick="fillSample('high')">High Sample</button>
+      </div>
+
+      <!-- AI Assistant Panel (Phase 4) -->
+      <div class="card" style="border-left: 4px solid #818cf8;">
+        <div class="brand"
+          style="margin-bottom: 10px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div style="font-weight:600; color:#a5b4fc;">🤖 AI Assistant Context</div>
+            <div style="font-size:10px; color:#6366f1;">Non-Authoritative Advisory</div>
+          </div>
+        </div>
+
+        <div id="aiPanelContent"
+          style="min-height:80px; display:flex; align-items:center; justify-content:center; color:#4b5563; font-style:italic; font-size:12px;">
+          Waiting for traffic analysis...
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Quick Legend</h2>
+        <p>
+          <span class="pill">Prediction</span>
+          <span class="pill">Severity</span>
+          <span class="pill">Score</span>
+        </p>
+        <p style="font-size:12px; color:#9ca3af;">
+          <b>Prediction</b>:
+          🟢 <b>Normal traffic</b> – looks fine
+          🔴 <b>Suspicious traffic</b> – model thinks it's anomalous
+        </p>
+        <p style="font-size:12px; color:#9ca3af;">
+          <b>Severity</b>:
+          🟢 LOW – keep monitoring
+          🟡 MEDIUM – investigate if repeated
+          🔴 HIGH – treat as potential attack
+        </p>
+      </div>
+
+      <!-- ── Batch Predict Card (NEW) ─────────────────────────────────── -->
+      <div class="card" style="border-left:4px solid #22d3ee;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <div>
+            <div style="font-weight:600; color:#67e8f9;">⚡ Batch Predict</div>
+            <div style="font-size:10px; color:#0e7490;">Run model on network_traffic.json</div>
+          </div>
+          <button id="batchBtn" onclick="runBatchPredict()" style="width:auto; padding:6px 14px; font-size:12px; border-radius:8px;
+                   background:linear-gradient(135deg,#0e7490,#0369a1);">
+            Run Batch
+          </button>
+        </div>
+        <div id="batchStatus" style="font-size:11px; color:#6b7280; margin-bottom:8px;"></div>
+        <div id="batchResults" style="display:none;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <div
+              style="flex:1;min-width:80px;background:#0f172a;border:1px solid #164e63;border-radius:8px;padding:8px 12px;">
+              <div style="font-size:9px;color:#6b7280;text-transform:uppercase;margin-bottom:2px;">Scanned</div>
+              <div id="batchTotal" style="font-size:18px;font-weight:700;color:#e5e7eb;">—</div>
+            </div>
+            <div
+              style="flex:1;min-width:80px;background:#0f172a;border:1px solid #16a34a;border-radius:8px;padding:8px 12px;box-shadow:0 0 8px rgba(34,197,94,.1);">
+              <div style="font-size:9px;color:#6b7280;text-transform:uppercase;margin-bottom:2px;">Normal</div>
+              <div id="batchNormal" style="font-size:18px;font-weight:700;color:#4ade80;">—</div>
+            </div>
+            <div
+              style="flex:1;min-width:80px;background:#0f172a;border:1px solid #dc2626;border-radius:8px;padding:8px 12px;box-shadow:0 0 8px rgba(239,68,68,.1);">
+              <div style="font-size:9px;color:#6b7280;text-transform:uppercase;margin-bottom:2px;">Anomalies</div>
+              <div id="batchAnomalies" style="font-size:18px;font-weight:700;color:#f87171;">—</div>
+            </div>
+            <div
+              style="flex:1;min-width:80px;background:#0f172a;border:1px solid #f59e0b;border-radius:8px;padding:8px 12px;">
+              <div style="font-size:9px;color:#6b7280;text-transform:uppercase;margin-bottom:2px;">Rate</div>
+              <div id="batchRate" style="font-size:18px;font-weight:700;color:#fbbf24;">—</div>
+            </div>
+          </div>
+          <div style="margin-top:8px;">
+            <div style="font-size:9px;color:#6b7280;text-transform:uppercase;margin-bottom:4px;">Top Anomalous IPs</div>
+            <div id="batchTopIPs" style="display:flex;flex-wrap:wrap;gap:4px;"></div>
+          </div>
+        </div>
+        <div id="batchError" style="display:none;color:#f87171;font-size:11px;"></div>
+      </div>
+      <!-- ── End Batch Predict Card ────────────────────────────────────── -->
+
+      <!-- ── Session Summary Card (NEW) ───────────────────────────────── -->
+      <div class="card" style="border-left:4px solid #34d399;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <div>
+            <div style="font-weight:600; color:#6ee7b7;">📈 Session Summary</div>
+            <div style="font-size:10px; color:#065f46;">Live · refreshes every 5s</div>
+          </div>
+          <div id="sessionLastSeen" style="font-size:9px;color:#4b5563;"></div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <div
+            style="flex:1;min-width:70px;background:#0f172a;border:1px solid #1f2937;border-radius:8px;padding:8px 12px;">
+            <div style="font-size:9px;color:#6b7280;text-transform:uppercase;margin-bottom:2px;">Total</div>
+            <div id="sessTotal" style="font-size:18px;font-weight:700;color:#e5e7eb;">0</div>
+          </div>
+          <div
+            style="flex:1;min-width:70px;background:#0f172a;border:1px solid #16a34a;border-radius:8px;padding:8px 12px;">
+            <div style="font-size:9px;color:#6b7280;text-transform:uppercase;margin-bottom:2px;">Normal</div>
+            <div id="sessNormal" style="font-size:18px;font-weight:700;color:#4ade80;">0</div>
+          </div>
+          <div
+            style="flex:1;min-width:70px;background:#0f172a;border:1px solid #dc2626;border-radius:8px;padding:8px 12px;">
+            <div style="font-size:9px;color:#6b7280;text-transform:uppercase;margin-bottom:2px;">Anomalies</div>
+            <div id="sessAnomalies" style="font-size:18px;font-weight:700;color:#f87171;">0</div>
+          </div>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <div
+            style="flex:1;background:#022c22;border:1px solid #16a34a;border-radius:6px;padding:5px 8px;text-align:center;">
+            <div style="font-size:9px;color:#86efac;margin-bottom:1px;">LOW</div>
+            <div id="sessLow" style="font-size:14px;font-weight:700;color:#4ade80;">0</div>
+          </div>
+          <div
+            style="flex:1;background:#451a03;border:1px solid #f59e0b;border-radius:6px;padding:5px 8px;text-align:center;">
+            <div style="font-size:9px;color:#fcd34d;margin-bottom:1px;">MED</div>
+            <div id="sessMed" style="font-size:14px;font-weight:700;color:#fbbf24;">0</div>
+          </div>
+          <div
+            style="flex:1;background:#450a0a;border:1px solid #dc2626;border-radius:6px;padding:5px 8px;text-align:center;">
+            <div style="font-size:9px;color:#fca5a5;margin-bottom:1px;">HIGH</div>
+            <div id="sessHigh" style="font-size:14px;font-weight:700;color:#f87171;">0</div>
+          </div>
+        </div>
+      </div>
+      <!-- ── End Session Summary Card ──────────────────────────────────── -->
+
+      <!-- ── IP Threat Intelligence Card (NEW) ─────────────────────────── -->
+      <div class="card" style="border-left:4px solid #f472b6;">
+        <div style="margin-bottom:10px;">
+          <div style="font-weight:600; color:#f9a8d4;">🔍 IP Threat Intelligence</div>
+          <div style="font-size:10px; color:#9d174d;">Session-based threat profile</div>
+        </div>
+        <div style="display:flex;gap:6px;margin-bottom:10px;">
+          <input id="ipLookupInput" type="text" placeholder="Enter source IP..." style="flex:1; background:#0f172a; border:1px solid #334155; border-radius:8px;
+                   color:#e5e7eb; padding:6px 10px; font-size:12px; font-family:monospace; outline:none;"
+            onkeydown="if(event.key==='Enter') lookupIP()" />
+          <button onclick="lookupIP()" style="width:auto; padding:6px 14px; font-size:12px; border-radius:8px;
+                   background:linear-gradient(135deg,#9d174d,#7c3aed);">
+            Look Up
+          </button>
+        </div>
+        <div id="ipLookupResult" style="font-size:12px;color:#4b5563;">Enter an IP to view its threat profile.</div>
+      </div>
+      <!-- ── End IP Threat Intelligence Card ──────────────────────────── -->
+
+      <!-- ── Auto-Simulator Card (NEW) ─────────────────────────────────── -->
+      <div class="card" style="border-left:4px solid #fb923c;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div>
+            <div style="font-weight:600; color:#fdba74;">🎮 Traffic Simulator</div>
+            <div style="font-size:10px; color:#7c2d12;">Auto-replay attack samples every 1.5s</div>
+          </div>
+          <button id="simBtn" onclick="toggleSimulator()" style="width:auto; padding:6px 14px; font-size:12px; border-radius:8px;
+                   background:linear-gradient(135deg,#c2410c,#b45309);">
+            ▶ Start
+          </button>
+        </div>
+        <div id="simStatus" style="font-size:11px;color:#6b7280;">Idle — click Start to replay 5 attack samples on loop.
+        </div>
+        <div id="simCounter" style="display:none;font-size:10px;color:#fb923c;margin-top:4px;"></div>
+      </div>
+      <!-- ── End Auto-Simulator Card ───────────────────────────────────── -->
+
+      <!-- ── Attack Simulation Card (NEW) ───────────────────────────────── -->
+      <div class="card" style="border-left:4px solid #a78bfa;">
+        <div style="margin-bottom:12px;">
+          <div style="font-weight:600;color:#c4b5fd;">🛡️ Attack Simulation</div>
+          <div style="font-size:10px;color:#6d28d9;">Send a predefined payload to /predict and view the result</div>
+        </div>
+
+        <!-- 4 simulation buttons -->
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+          <button onclick="runAttackSim('normal')" style="padding:9px 6px;border-radius:8px;font-size:11px;font-weight:600;
+                   background:linear-gradient(135deg,#14532d,#166534);color:#4ade80;
+                   border:1px solid #16a34a;cursor:pointer;">
+            🟢 Simulate Normal Traffic
+          </button>
+          <button onclick="runAttackSim('ddos')" style="padding:9px 6px;border-radius:8px;font-size:11px;font-weight:600;
+                   background:linear-gradient(135deg,#7f1d1d,#991b1b);color:#fca5a5;
+                   border:1px solid #dc2626;cursor:pointer;">
+            🔴 Simulate DDoS Attack
+          </button>
+          <button onclick="runAttackSim('portscan')" style="padding:9px 6px;border-radius:8px;font-size:11px;font-weight:600;
+                   background:linear-gradient(135deg,#451a03,#78350f);color:#fbbf24;
+                   border:1px solid #f59e0b;cursor:pointer;">
+            🟡 Simulate Port Scan
+          </button>
+          <button onclick="runAttackSim('botnet')" style="padding:9px 6px;border-radius:8px;font-size:11px;font-weight:600;
+                   background:linear-gradient(135deg,#1e1b4b,#312e81);color:#a5b4fc;
+                   border:1px solid #6366f1;cursor:pointer;">
+            🟣 Simulate Botnet Traffic
+          </button>
+        </div>
+
+        <!-- Result area -->
+        <div id="simAttackStatus" style="font-size:10px;color:#6b7280;margin-bottom:6px;"></div>
+        <div id="simAttackResult"
+          style="display:none;border:1px solid #1f2937;border-radius:8px;padding:10px;background:#0f172a;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+            <span id="simAttackLabel" style="font-size:12px;font-weight:600;color:#e5e7eb;"></span>
+            <span id="simAttackSev" style="font-size:9px;padding:2px 8px;border-radius:999px;font-weight:700;"></span>
+          </div>
+          <div style="font-size:9px;color:#6b7280;text-transform:uppercase;margin-bottom:4px;">Observed Patterns</div>
+          <ul id="simAttackReasons" style="margin:0;padding-left:14px;font-size:11px;color:#9ca3af;line-height:1.6;">
+          </ul>
+        </div>
+      </div>
+      <!-- ── End Attack Simulation Card ───────────────────────────────── -->
+
+    </div>
+
+  </div>
+
+  <script>
+    let isPaused = false;
+    let currentEventId = null;
+
+    // --------- Sample JSON filler ----------
+    function fillSample(level) {
+      const map = {
+        low: [
+          { "0": "192.168.0.10", "1": "8.8.8.8", "2": "UDP", "3": 55555, "4": 53, "5": 120 }
+        ],
+        medium: [
+          { "0": "203.0.113.5", "1": "192.168.0.10", "2": "TCP", "3": 41111, "4": 22, "5": 2000 }
+        ],
+        high: [
+          { "0": "198.51.100.99", "1": "192.168.0.10", "2": "ICMP", "3": 0, "4": 0, "5": 64000 }
+        ]
+      };
+      document.getElementById("jsonInput").value = JSON.stringify(map[level], null, 2);
+    }
+
+    // --------- UI Controls (Phase 4) ----------
+    function toggleStream() {
+      isPaused = !isPaused;
+      const btn = document.getElementById("pauseBtn");
+      if (isPaused) {
+        btn.innerHTML = "▶ Resume Stream";
+        btn.style.color = "#fb923c";
+        btn.style.borderColor = "#fb923c";
+      } else {
+        btn.innerHTML = "⏸ Pause Stream";
+        btn.style.color = "#9ca3af";
+        btn.style.borderColor = "#374151";
+      }
+    }
+
+    function openModal(id) {
+      currentEventId = id;
+      document.getElementById("modalEventId").innerText = "ID: " + id;
+      document.getElementById("noteInput").value = "";
+      document.getElementById("noteModal").style.display = "flex";
+      document.getElementById("noteInput").focus();
+    }
+
+    function closeModal() {
+      document.getElementById("noteModal").style.display = "none";
+    }
+
+    async function saveNote() {
+      const txt = document.getElementById("noteInput").value;
+      if (!currentEventId) return;
+
+      try {
+        await fetch(`/events/${currentEventId}/annotate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ note: txt })
+        });
+        closeModal();
+        // Update local UI immediately for responsiveness
+        const noteCell = document.getElementById(`note-${currentEventId}`);
+        if (noteCell) noteCell.innerHTML = "📝";
+      } catch (e) {
+        alert("Failed to save note: " + e);
+      }
+    }
+
+    // --------- Result card ----------
+    function buildResponseUI(result, rawInput) {
+      const box = document.getElementById("responseBox");
+      if (result.error) {
+        box.innerHTML = `
+          <div class="response-header">
+            <div><strong>System Error</strong></div>
+          </div>
+          <p style="color:#fca5a5;">❌ ${result.error}</p>
+        `;
+        return;
+      }
+
+      const status = result.status;
+      const sev = (result.severity || "LOW").toUpperCase();
+      const reasoning = result.reasoning || [];
+      const note = result.note ? `<div style="margin-top:8px; padding:6px; background:#451a03; border:1px solid #fbbf24; color:#fbbf24; font-size:11px; border-radius:4px;">📝 ${result.note}</div>` : "";
+
+      const isNormal = status === "NORMAL";
+      const predText = isNormal ? "🟢 Normal Traffic" : "🔴 Feature Anomaly Detected";
+
+      let sevClass = "badge-low";
+      let sevEmoji = "🛡";
+      if (sev === "MEDIUM") { sevClass = "badge-medium"; sevEmoji = "⚠️"; }
+      if (sev === "HIGH") { sevClass = "badge-high"; sevEmoji = "🚨"; }
+
+      const suggestions = isNormal ? "No action required." : "Investigate observed feature deviations.";
+
+      const reasonHtml = reasoning.length > 0
+        ? reasoning.map(r => `<div style="color:#e5e7eb; margin-bottom:2px;">• ${r}</div>`).join("")
+        : "<span style='color:#6b7280'>No specific features flagged.</span>";
+
+      box.innerHTML = `
+        <div class="response-header">
+          <div style="font-size:13px;"><strong>Analysis Result</strong></div>
+          <div class="badge ${sevClass}">
+            <span>${sevEmoji}</span><span>${sev}</span>
+          </div>
+        </div>
+        <p style="margin:4px 0 8px 0;">${predText}</p>
+        <div class="section-label">Observed Patterns</div>
+        <div style="margin-top:4px; font-size:13px;">
+          ${reasonHtml}
+        </div>
+        <div class="section-label">System Recommendation</div>
+        <p style="margin:2px 0 0 0; color:#d1d5db;">${suggestions}</p>
+        ${note}
+      `;
+    }
+
+    // ---------- Send JSON ----------
+    async function sendJson() {
+      const txt = document.getElementById("jsonInput").value;
+      const btn = document.getElementById("sendBtn");
+      const status = document.getElementById("sendStatus");
+
+      let parsed;
+      try {
+        parsed = JSON.parse(txt);
+      } catch (e) {
+        status.textContent = "❌ Invalid JSON: " + e.message;
+        return;
+      }
+
+      btn.disabled = true;
+      status.textContent = "⏳ Sending to /predict...";
+
+      try {
+        const res = await fetch('/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(parsed)
+        });
+        const data = await res.json();
+        status.textContent = "✅ Response received from model.";
+        buildResponseUI(data, JSON.stringify(parsed));
+      } catch (e) {
+        status.textContent = "❌ Error sending request: " + e.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // --------- Real-time Stream ----------
+    let eventSource = null;
+    const connectionStatus = document.createElement("div");
+
+    function setupConnectionUI() {
+      connectionStatus.style.position = "fixed";
+      connectionStatus.style.bottom = "10px";
+      connectionStatus.style.right = "10px";
+      connectionStatus.style.background = "#0f172a";
+      connectionStatus.style.border = "1px solid #1f2937";
+      connectionStatus.style.padding = "5px 10px";
+      connectionStatus.style.borderRadius = "99px";
+      connectionStatus.style.fontSize = "11px";
+      connectionStatus.style.color = "#64748b";
+      connectionStatus.style.zIndex = "100";
+      connectionStatus.innerHTML = `⚪ Connecting...`;
+      document.body.appendChild(connectionStatus);
+    }
+
+    function setConnectionState(state) {
+      if (state == "OPEN") {
+        connectionStatus.innerHTML = `🟢 Live Stream Active`;
+        connectionStatus.style.borderColor = "#16a34a";
+        connectionStatus.style.color = "#4ade80";
+      } else if (state == "CLOSED") {
+        connectionStatus.innerHTML = `🔴 Stream Disconnected`;
+        connectionStatus.style.borderColor = "#dc2626";
+        connectionStatus.style.color = "#f87171";
+      } else {
+        connectionStatus.innerHTML = `🟡 Reconnecting...`;
+        connectionStatus.style.borderColor = "#ea580c";
+        connectionStatus.style.color = "#fb923c";
+      }
+    }
+
+    // ─── Chart theme helpers ───────────────────────────────────────────────
+    const CHART_THEME = {
+      green: '#22c55e', greenAlpha: 'rgba(34,197,94,',
+      red: '#ef4444', redAlpha: 'rgba(239,68,68,',
+      yellow: '#f59e0b', yellowAlpha: 'rgba(245,158,11,',
+      blue: '#3b82f6', blueAlpha: 'rgba(59,130,246,',
+      violet: '#818cf8',
+      text: '#8ca8c5',
+      grid: '#0e2238',
+      tooltip: {
+        backgroundColor: '#040f1e',
+        borderColor: '#163352',
+        borderWidth: 1,
+        titleColor: '#dde8f4',
+        bodyColor: '#8ca8c5',
+        padding: 10,
+        cornerRadius: 8,
+        titleFont: { family: 'Inter', weight: '600', size: 12 },
+        bodyFont: { family: 'Inter', size: 11 }
+      }
+    };
+
+    function makeGradient(ctx, colorAlpha) {
+      const g = ctx.createLinearGradient(0, 0, 0, 280);
+      g.addColorStop(0, colorAlpha + '0.25)');
+      g.addColorStop(0.6, colorAlpha + '0.06)');
+      g.addColorStop(1, colorAlpha + '0)');
+      return g;
+    }
+
+    // ─── Shared tick formatters ───────────────────────────────────────────
+    // Format byte values (bytes, KB, MB, GB) – used on traffic volume axis
+    function smartBytes(v) {
+      if (v === 0) return '0';
+      if (v >= 1e9) return (v / 1e9).toFixed(1) + ' GB';
+      if (v >= 1e6) return (v / 1e6).toFixed(1) + ' MB';
+      if (v >= 1e3) return (v / 1e3).toFixed(1) + ' KB';
+      return v + ' B';
+    }
+    // Format plain counts (packets, records, etc.)
+    function smartNum(v) {
+      if (v >= 1e6) return (v / 1e6).toFixed(1) + 'M';
+      if (v >= 1e3) return (v / 1e3).toFixed(1) + 'K';
+      return v;
+    }
+
+    const AXIS_STYLE = {
+      ticks: { color: CHART_THEME.text, font: { family: 'Inter', size: 11 } },
+      grid: { color: CHART_THEME.grid }
+    };
+
+    // ─── Chart registry helpers ────────────────────────────────────────────
+    // Chart.js 4.x tracks every chart instance by its canvas element.
+    // Use getChart() to find + destroy any existing instance safely.
+    function safeDestroyChart(canvasId) {
+      const canvas = typeof canvasId === 'string'
+        ? document.getElementById(canvasId)
+        : canvasId;
+      if (!canvas) return;
+      const existing = Chart.getChart(canvas);
+      if (existing) {
+        existing.destroy();
+      }
+    }
+
+    // When true, the SSE stream will NOT write to trafficChart
+    // (dataset mode replaced it with the volume-over-time chart)
+    let datasetMode = false;
+
+    // Maintain rolling window of 50 data points independently of Chart instance
+    const liveTrafficHistory = { labels: [], data: [] };
+
+    // ─── Packet Size Over Time (live line chart) ──────────────────────────
+    let trafficChart = null;
+    function initChart() {
+      safeDestroyChart('trafficChart');
+      const canvas = document.getElementById('trafficChart');
+      const ctx = canvas.getContext('2d');
+      const fill = makeGradient(ctx, CHART_THEME.blueAlpha);
+
+      trafficChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: [...liveTrafficHistory.labels],
+          datasets: [{
+            label: 'Packet Size (bytes)',
+            data: [...liveTrafficHistory.data],
+            borderColor: CHART_THEME.blue,
+            backgroundColor: fill,
+            borderWidth: 2,
+            tension: 0.42,
+            fill: true,
+            pointRadius: 3,
+            pointHoverRadius: 7,
+            pointBackgroundColor: CHART_THEME.blue,
+            pointBorderColor: '#040f1e',
+            pointBorderWidth: 2
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 350, easing: 'easeOutQuart' },
+          plugins: {
+            legend: {
+              labels: {
+                color: CHART_THEME.text,
+                font: { family: 'Inter', size: 12 },
+                boxWidth: 12, boxHeight: 12, borderRadius: 3
+              }
+            },
+            tooltip: CHART_THEME.tooltip
+          },
+          scales: {
+            x: {
+              ...AXIS_STYLE,
+              ticks: { ...AXIS_STYLE.ticks, maxTicksLimit: 8, maxRotation: 0 }
+            },
+            y: {
+              ...AXIS_STYLE,
+              beginAtZero: true,
+              ticks: {
+                ...AXIS_STYLE.ticks,
+                callback: v => v >= 1000 ? (v / 1000).toFixed(1) + 'K' : v
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // ─── Anomaly vs Normal doughnut chart ─────────────────────────────────
+    let anomalyDonut = null;
+    function renderAnomalyDonut(normal, anomaly) {
+      const el = document.getElementById('anomalyDonut');
+      if (!el) return;
+      const ctx = el.getContext('2d');
+      if (anomalyDonut) anomalyDonut.destroy();
+      anomalyDonut = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels: ['Normal', 'Anomaly'],
+          datasets: [{
+            data: [normal, anomaly],
+            backgroundColor: [CHART_THEME.green, CHART_THEME.red],
+            borderColor: ['#040f1e'],
+            borderWidth: 3,
+            hoverOffset: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '68%',
+          animation: { duration: 600, easing: 'easeOutCubic' },
+          plugins: {
+            legend: {
+              position: 'bottom',
+              labels: { color: CHART_THEME.text, font: { family: 'Inter', size: 12 }, boxWidth: 12, padding: 14 }
+            },
+            tooltip: {
+              ...CHART_THEME.tooltip,
+              callbacks: {
+                label: ctx => {
+                  const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                  const pct = total ? ((ctx.parsed / total) * 100).toFixed(1) : 0;
+                  return ` ${ctx.label}: ${ctx.parsed.toLocaleString()} (${pct}%)`;
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // ─── Protocol Distribution bar chart ──────────────────────────────────
+    let protocolBar = null;
+    function renderProtocolBar(protoData) {
+      const el = document.getElementById('protocolBar');
+      if (!el) return;
+      const ctx = el.getContext('2d');
+      if (protocolBar) { protocolBar.destroy(); protocolBar = null; }
+      const labels = Object.keys(protoData);
+      const values = Object.values(protoData);
+      const colors = [CHART_THEME.blue, CHART_THEME.violet, '#06b6d4' /* cyan */,
+      CHART_THEME.green, CHART_THEME.yellow];
+      protocolBar = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Packets',
+            data: values,
+            backgroundColor: labels.map((_, i) => colors[i % colors.length] + 'CC'),
+            borderColor: labels.map((_, i) => colors[i % colors.length]),
+            borderWidth: 1,
+            borderRadius: 6,
+            borderSkipped: false,
+            // Constrain bar width so 2–3 bars don't span the whole chart
+            barThickness: 52,
+            maxBarThickness: 72
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 500, easing: 'easeOutCubic' },
+          layout: { padding: { left: 8, right: 8, top: 8 } },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              ...CHART_THEME.tooltip,
+              callbacks: {
+                label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y.toLocaleString()}`
+              }
+            }
+          },
+          scales: {
+            x: {
+              ...AXIS_STYLE,
+              grid: { display: false },
+              // Centre bars without letting them grow to fill the axis
+              offset: true
+            },
+            y: {
+              ...AXIS_STYLE,
+              beginAtZero: true,
+              ticks: {
+                ...AXIS_STYLE.ticks,
+                maxTicksLimit: 6,
+                callback: smartNum
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // ─── Attack Pattern Pie Chart ─────────────────────────────────────────
+    let attackPatternPie = null;
+    function renderAttackPatternPie(attackData) {
+      const el = document.getElementById('attackPatternPie');
+      if (!el) return;
+      const ctx = el.getContext('2d');
+      if (attackPatternPie) attackPatternPie.destroy();
+
+      const labels = Object.keys(attackData);
+      const values = Object.values(attackData);
+      const colors = ['#f87171', '#fb923c', '#eab308', '#a3e635', '#2dd4bf', '#38bdf8', '#818cf8', '#c084fc', '#f472b6', '#fb7185'];
+
+      attackPatternPie = new Chart(ctx, {
+        type: 'pie',
+        data: {
+          labels: labels,
+          datasets: [{
+            data: values,
+            backgroundColor: colors,
+            borderColor: ['#040f1e'],
+            borderWidth: 2,
+            hoverOffset: 6
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          animation: { duration: 600, easing: 'easeOutCubic' },
+          plugins: {
+            legend: {
+              position: 'right',
+              labels: { color: CHART_THEME.text, font: { family: 'Inter', size: 10 }, boxWidth: 10, padding: 10 }
+            },
+            tooltip: {
+              ...CHART_THEME.tooltip,
+              callbacks: {
+                label: ctx => {
+                  const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                  const pct = total ? ((ctx.parsed / total) * 100).toFixed(1) : 0;
+                  return ` ${ctx.label}: ${ctx.parsed.toLocaleString()} (${pct}%)`;
+                }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    // ─── Attack Pattern Bar Chart (Top 10) ────────────────────────────────
+    let attackPatternBar = null;
+    function renderAttackPatternBar(attackData) {
+      const el = document.getElementById('attackPatternBar');
+      if (!el) return;
+      const ctx = el.getContext('2d');
+      if (attackPatternBar) attackPatternBar.destroy();
+
+      const labels = Object.keys(attackData);
+      const values = Object.values(attackData);
+      const colors = ['#f87171', '#fb923c', '#eab308', '#a3e635', '#2dd4bf', '#38bdf8', '#818cf8', '#c084fc', '#f472b6', '#fb7185'];
+
+      attackPatternBar = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: 'Instances',
+            data: values,
+            backgroundColor: colors.map(c => c + 'CC'),
+            borderColor: colors,
+            borderWidth: 1,
+            borderRadius: 4,
+            barThickness: 32,
+            maxBarThickness: 48
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          animation: { duration: 500, easing: 'easeOutCubic' },
+          layout: { padding: { left: 4, right: 4, top: 4 } },
+          plugins: { legend: { display: false }, tooltip: CHART_THEME.tooltip },
+          scales: {
+            x: { ...AXIS_STYLE, grid: { display: false }, offset: true },
+            y: { ...AXIS_STYLE, beginAtZero: true, ticks: { ...AXIS_STYLE.ticks, maxTicksLimit: 5, callback: smartNum } }
+          }
+        }
+      });
+    }
+
+    // Process a single incoming event (Real-time)
+    function handleEvent(eventData) {
+      if (isPaused) return;
+
+      const e = eventData;
+      const timestamp = new Date(e.timestamp).toLocaleTimeString();
+      const size = e.metadata ? e.metadata.packet_size : 0;
+
+      liveTrafficHistory.labels.push(timestamp);
+      liveTrafficHistory.data.push(size);
+
+      if (liveTrafficHistory.labels.length > 50) {
+        liveTrafficHistory.labels.shift();
+        liveTrafficHistory.data.shift();
+      }
+
+      // If datasetMode is active, switch back to live mode to show new events
+      if (datasetMode) {
+        datasetMode = false;
+
+        // Restore chart labels/UI
+        const canvasContainer = document.getElementById('trafficChart')?.parentElement;
+        if (canvasContainer) {
+          const chartTitle = canvasContainer.querySelector('h2');
+          if (chartTitle) chartTitle.textContent = 'Packet Size Over Time';
+          const liveIndi = canvasContainer.querySelector('.live-indicator');
+          if (liveIndi) liveIndi.style.display = 'inline-flex';
+          const pkts = canvasContainer.querySelector('.packet-stream');
+          if (pkts) pkts.style.display = 'inline-flex';
+        }
+
+        initChart(); // Re-initialize as line chart with current live data
+      } else if (trafficChart) {
+        // Normal update
+        trafficChart.data.labels = [...liveTrafficHistory.labels];
+        trafficChart.data.datasets[0].data = [...liveTrafficHistory.data];
+        trafficChart.update('none');
+      }
+
+      // Update Table
+      const tbody = document.getElementById("eventsBody");
+      const sev = (e.severity || "LOW").toUpperCase();
+      const isAnomaly = (e.status === 'ANOMALY');
+      let sevClass = "severity-low";
+      if (sev === "HIGH") sevClass = "severity-high";
+      else if (sev === "MEDIUM") sevClass = "severity-medium";
+
+      const reason = (e.reasoning && e.reasoning.length > 0) ? e.reasoning[0] : "N/A";
+      const noteIcon = e.note ? "📝" : "";
+      // Row highlight: anomaly rows get a red flash, normal rows get a green flash
+      const flashClass = isAnomaly ? 'row-anomaly-flash' : 'row-normal-flash';
+      const noteClass = e.note ? 'has-note' : '';
+      // High severity gets an extra pulsing indicator
+      const sevExtra = sev === 'HIGH'
+        ? '<span class="live-dot" style="display:inline-block;width:6px;height:6px;margin-right:3px;"></span>'
+        : '';
+
+      const row = `
+          <tr class="${flashClass} ${noteClass}" onclick="openModal('${e.id}')" style="cursor:pointer;">
+            <td style="font-family:monospace;font-size:11px;">${e.timestamp || ""}</td>
+            <td style="font-weight:600;color:${isAnomaly ? '#f87171' : '#4ade80'}">${e.status || "?"}</td>
+            <td class="${sevClass}">${sevExtra}${sev}</td>
+            <td style="color:#8ca8c5; font-size:11px;">${reason}</td>
+            <td style="font-family:monospace;">${e.metadata ? e.metadata.packet_size : ""}</td>
+            <td id="note-${e.id}" style="text-align:center;">${noteIcon}</td>
+          </tr>
+        `;
+
+      tbody.insertAdjacentHTML('afterbegin', row);
+      if (tbody.children.length > 10) {
+        tbody.removeChild(tbody.lastElementChild);
+      }
+
+      // [PHASE 4] Render AI Analysis
+      const aiPanel = document.getElementById("aiPanelContent");
+      if (e.ai_analysis) {
+        const ai = e.ai_analysis;
+
+        let riskColor = "#a5b4fc";
+        if (ai.risk_level === "HIGH") riskColor = "#fca5a5";
+        if (ai.risk_level === "MEDIUM") riskColor = "#fde68a";
+
+        aiPanel.innerHTML = `
+          <div style="width:100%;">
+            <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+              <span class="badge" style="background:#1e1b4b; border:1px solid ${riskColor}; color:${riskColor}">${ai.risk_level} RISK</span>
+              <span style="font-size:10px; color:#9ca3af;">Conf: ${ai.confidence}</span>
+            </div>
+            <div style="font-size:12px; margin-bottom:6px; color:#e5e7eb;">
+              ${ai.reasoning}
+            </div>
+            <div style="font-size:11px; color:#94a3b8; border-top:1px solid #374151; padding-top:6px; margin-top:6px;">
+              <strong>💡 Recommendation:</strong> ${ai.recommendation}
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    function connectSSE() {
+      setupConnectionUI();
+      initChart();
+
+      console.log("Connecting to /events...");
+      eventSource = new EventSource("/events");
+
+      eventSource.onopen = () => {
+        console.log("SSE Open");
+        setConnectionState("OPEN");
+      };
+
+      eventSource.onerror = (e) => {
+        console.log("SSE Error", e);
+        setConnectionState("CLOSED");
+      };
+
+      eventSource.onmessage = (e) => {
+        if (!e.data) return;
+        try {
+          const data = JSON.parse(e.data);
+          if (data.time && !data.status) return;
+          handleEvent(data);
+        } catch (err) {
+          console.error("SSE Parse Error", err);
+        }
+      };
+    }
+
+    // Start Real-time System
+    connectSSE();
+
+    // ── Dataset Stats ──────────────────────────────────────────────────────────
+    async function loadDatasetStats() {
+      try {
+        const res = await fetch('/dataset-stats');
+        const d = await res.json();
+
+        if (!d.available) {
+          document.getElementById('dsError').style.display = 'block';
+          document.getElementById('dsError').textContent = '⚠ ' + (d.error || 'Dataset not found');
+          document.getElementById('dsProtocols').innerHTML = '';
+          document.getElementById('dsTopIPs').innerHTML = '';
+          return;
+        }
+
+        // ── Helpers ─────────────────────────────────────────────────────────────
+        function fmt(n) {
+          if (n === undefined || n === null) return '—';
+          if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
+          if (n >= 1e6) return (n / 1e6).toFixed(1) + ' MB';
+          if (n >= 1e3) return (n / 1e3).toFixed(1) + ' KB';
+          return n.toLocaleString();
+        }
+
+        // ── Fill stat chips ──────────────────────────────────────────────────────
+        document.getElementById('dsTotal').textContent = d.total_records.toLocaleString();
+        document.getElementById('dsNormal').textContent = d.normal_count.toLocaleString();
+        document.getElementById('dsAnomalies').textContent = d.anomaly_count.toLocaleString();
+        document.getElementById('dsAnomalyRate').textContent = d.anomaly_rate + '%';
+        document.getElementById('dsTotalBytes').textContent = fmt(d.total_bytes);
+        document.getElementById('dsAvgBytes').textContent = fmt(d.avg_bytes);
+
+        // ── Time range ────────────────────────────────────────────────────────────
+        if (d.time_range && d.time_range.from) {
+          const from = new Date(d.time_range.from).toLocaleDateString();
+          const to = new Date(d.time_range.to).toLocaleDateString();
+          document.getElementById('dsTimeRange').textContent = `${from} → ${to}`;
+        }
+
+        // ── Protocol pills ────────────────────────────────────────────────────────
+        const protoEl = document.getElementById('dsProtocols');
+        protoEl.innerHTML = '';
+        if (Object.keys(d.protocol_dist).length === 0) {
+          protoEl.innerHTML = '<span style="color:#4b5563;font-size:11px;">No data</span>';
+        } else {
+          for (const [proto, cnt] of Object.entries(d.protocol_dist)) {
+            const pill = document.createElement('span');
+            pill.className = 'pill';
+            pill.style.background = '#0f172a';
+            pill.style.border = '1px solid #334155';
+            pill.style.color = '#a5b4fc';
+            pill.textContent = `${proto} (${cnt.toLocaleString()})`;
+            protoEl.appendChild(pill);
+          }
+        }
+
+        // ── Top IPs ───────────────────────────────────────────────────────────────
+        const ipEl = document.getElementById('dsTopIPs');
+        ipEl.innerHTML = '';
+        if (Object.keys(d.top_src_ips).length === 0) {
+          ipEl.innerHTML = '<span style="color:#4b5563;font-size:11px;">No data</span>';
+        } else {
+          for (const [ip, cnt] of Object.entries(d.top_src_ips)) {
+            const pill = document.createElement('span');
+            pill.className = 'pill';
+            pill.style.background = '#0f172a';
+            pill.style.border = '1px solid #334155';
+            pill.style.color = '#94a3b8';
+            pill.style.fontFamily = 'monospace';
+            pill.textContent = `${ip} × ${cnt}`;
+            ipEl.appendChild(pill);
+          }
+        }
+
+      } catch (err) {
+        document.getElementById('dsError').style.display = 'block';
+        document.getElementById('dsError').textContent = '⚠ Could not load dataset stats: ' + err.message;
+      }
+    }
+
+    loadDatasetStats();
+
+    // ── Feature 2: Severity Timeline Chart ────────────────────────────────────
+    let severityChart;
+
+    function initSeverityChart() {
+      const ctx = document.getElementById('severityChart').getContext('2d');
+      severityChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: [],
+          datasets: [
+            { label: 'LOW', data: [], backgroundColor: 'rgba(34,197,94,0.75)', stack: 'sev', borderRadius: 3 },
+            { label: 'MEDIUM', data: [], backgroundColor: 'rgba(245,158,11,0.75)', stack: 'sev', borderRadius: 3 },
+            { label: 'HIGH', data: [], backgroundColor: 'rgba(239,68,68,0.80)', stack: 'sev', borderRadius: 3 },
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 400, easing: 'easeOutCubic' },
+          plugins: {
+            legend: {
+              labels: {
+                color: CHART_THEME.text,
+                font: { family: 'Inter', size: 11 },
+                boxWidth: 10, boxHeight: 10, padding: 12
+              }
+            },
+            tooltip: CHART_THEME.tooltip
+          },
+          scales: {
+            x: { stacked: true, ...AXIS_STYLE, ticks: { ...AXIS_STYLE.ticks, font: { family: 'Inter', size: 9 }, maxRotation: 30 } },
+            y: { stacked: true, ...AXIS_STYLE, ticks: { ...AXIS_STYLE.ticks, stepSize: 1 }, beginAtZero: true }
+          }
+        }
+      });
+    }
+
+    function updateSeverityChart(timeline) {
+      if (!severityChart) return;
+      severityChart.data.labels = timeline.labels;
+      severityChart.data.datasets[0].data = timeline.low;
+      severityChart.data.datasets[1].data = timeline.medium;
+      severityChart.data.datasets[2].data = timeline.high;
+      severityChart.update();
+    }
+
+    initSeverityChart();
+
+    // ── Feature 4: History Search ──────────────────────────────────────────────
+    function filterHistory(query) {
+      const q = query.trim().toLowerCase();
+      const rows = document.querySelectorAll('#eventsBody tr');
+      rows.forEach(row => {
+        row.style.display = (!q || row.textContent.toLowerCase().includes(q)) ? '' : 'none';
+      });
+    }
+
+    // ── Feature 3: Batch Predict ───────────────────────────────────────────────
+    async function runBatchPredict() {
+      const btn = document.getElementById('batchBtn');
+      const stat = document.getElementById('batchStatus');
+      const resDiv = document.getElementById('batchResults');
+      const errDiv = document.getElementById('batchError');
+
+      btn.disabled = true;
+      stat.textContent = '⏳ Running model on dataset...';
+      resDiv.style.display = 'none';
+      errDiv.style.display = 'none';
+
+      try {
+        const res = await fetch('/batch-predict');
+        const d = await res.json();
+
+        if (!d.available) {
+          errDiv.style.display = 'block';
+          errDiv.textContent = '⚠ ' + (d.error || 'Could not run batch predict');
+          stat.textContent = '';
+          return;
+        }
+
+        document.getElementById('batchTotal').textContent = d.total.toLocaleString();
+        document.getElementById('batchNormal').textContent = d.normal_count.toLocaleString();
+        document.getElementById('batchAnomalies').textContent = d.anomaly_count.toLocaleString();
+        document.getElementById('batchRate').textContent = d.anomaly_rate + '%';
+
+        const ipsEl = document.getElementById('batchTopIPs');
+        ipsEl.innerHTML = '';
+        if (Object.keys(d.top_anomalous_ips).length === 0) {
+          ipsEl.innerHTML = '<span style="color:#4b5563;font-size:11px;">No anomalous IPs found</span>';
+        } else {
+          for (const [ip, cnt] of Object.entries(d.top_anomalous_ips)) {
+            const pill = document.createElement('span');
+            pill.className = 'pill';
+            pill.style.fontFamily = 'monospace';
+            pill.style.color = '#f87171';
+            pill.style.border = '1px solid #7f1d1d';
+            pill.textContent = `${ip} ×${cnt}`;
+            ipsEl.appendChild(pill);
+          }
+        }
+
+        stat.textContent = `✅ Scanned ${d.records_scanned} records`;
+        resDiv.style.display = 'block';
+
+      } catch (err) {
+        errDiv.style.display = 'block';
+        errDiv.textContent = '⚠ Error: ' + err.message;
+        stat.textContent = '';
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // ── Feature 1: Session Summary (polls every 5s) ────────────────────────────
+    async function loadSessionStats() {
+      try {
+        const res = await fetch('/session-stats');
+        const d = await res.json();
+        const s = d.summary;
+
+        document.getElementById('sessTotal').textContent = s.total;
+        document.getElementById('sessNormal').textContent = s.normal_count;
+        document.getElementById('sessAnomalies').textContent = s.anomaly_count;
+        document.getElementById('sessLow').textContent = s.severity_counts.LOW || 0;
+        document.getElementById('sessMed').textContent = s.severity_counts.MEDIUM || 0;
+        document.getElementById('sessHigh').textContent = s.severity_counts.HIGH || 0;
+
+        if (s.last_seen) {
+          document.getElementById('sessionLastSeen').textContent =
+            'Last: ' + new Date(s.last_seen).toLocaleTimeString();
+        }
+
+        updateSeverityChart(d.timeline);
+      } catch (_) { /* silent — server may be restarting */ }
+    }
+
+    loadSessionStats();
+    setInterval(loadSessionStats, 5000);
+
+    // ── Hourly Heatmap ──────────────────────────────────────────────────────
+    let heatmapChart;
+
+    function initHeatmapChart(hours) {
+      const labels = Object.keys(hours).map(h => h.padStart(2, '0') + ':00');
+      const data = Object.values(hours);
+      const max = Math.max(...data, 1);
+
+      const ctx = document.getElementById('heatmapChart').getContext('2d');
+      heatmapChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Anomalies',
+            data,
+            backgroundColor: data.map(v =>
+              v === 0 ? 'rgba(14,34,56,0.8)' :
+                v >= max * 0.75 ? 'rgba(239,68,68,0.85)' :
+                  v >= max * 0.40 ? 'rgba(245,158,11,0.75)' :
+                    'rgba(34,197,94,0.65)'
+            ),
+            borderRadius: 4,
+            borderSkipped: false
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 450, easing: 'easeOutCubic' },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              ...CHART_THEME.tooltip,
+              callbacks: { label: ctx => ` Anomalies: ${ctx.parsed.y}` }
+            }
+          },
+          scales: {
+            x: { ...AXIS_STYLE, ticks: { ...AXIS_STYLE.ticks, font: { family: 'Inter', size: 8 }, maxRotation: 45 } },
+            y: { ...AXIS_STYLE, ticks: { ...AXIS_STYLE.ticks, stepSize: 1 }, beginAtZero: true }
+          }
+        }
+      });
+    }
+
+    async function loadHeatmap() {
+      try {
+        const res = await fetch('/hourly-heatmap');
+        const d = await res.json();
+        const empty = document.getElementById('heatmapEmpty');
+        const canvas = document.getElementById('heatmapChart');
+
+        if (d.total_anomalies === 0) {
+          empty.style.display = 'block';
+          canvas.style.display = 'none';
+          return;
+        }
+        empty.style.display = 'none';
+        canvas.style.display = 'block';
+        if (!heatmapChart) {
+          initHeatmapChart(d.hours);
+        } else {
+          heatmapChart.data.datasets[0].data = Object.values(d.hours);
+          heatmapChart.update();
+        }
+      } catch (_) { }
+    }
+
+    loadHeatmap();
+    setInterval(loadHeatmap, 5000);
+
+    // ── IP Threat Intelligence ───────────────────────────────────────────────
+    async function lookupIP() {
+      const ip = document.getElementById('ipLookupInput').value.trim();
+      const out = document.getElementById('ipLookupResult');
+      if (!ip) { out.textContent = 'Please enter an IP address.'; return; }
+      out.textContent = '⏳ Looking up...';
+
+      try {
+        const res = await fetch('/ip-lookup?ip=' + encodeURIComponent(ip));
+        const d = await res.json();
+        if (d.error) { out.textContent = '⚠ ' + d.error; return; }
+
+        const tlColor = { 'HIGH': '#f87171', 'MEDIUM': '#fbbf24', 'LOW': '#4ade80', 'NONE': '#6b7280' };
+        const col = tlColor[d.threat_level] || '#6b7280';
+
+        out.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+            <span style="font-size:13px;font-family:monospace;color:#e5e7eb;font-weight:700;">${d.ip}</span>
+            <span style="font-size:9px;padding:2px 7px;border-radius:999px;background:${col}22;color:${col};border:1px solid ${col};font-weight:700;">
+              ${d.threat_level} RISK
+            </span>
+            <span style="font-size:10px;color:#6b7280;">${d.ip_type}</span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:60px;background:#0f172a;border:1px solid #1f2937;border-radius:6px;padding:6px;text-align:center;">
+              <div style="font-size:8px;color:#6b7280;margin-bottom:1px;">SEEN</div>
+              <div style="font-size:15px;font-weight:700;color:#e5e7eb;">${d.total_seen}</div>
+            </div>
+            <div style="flex:1;min-width:60px;background:#0f172a;border:1px solid #dc2626;border-radius:6px;padding:6px;text-align:center;">
+              <div style="font-size:8px;color:#6b7280;margin-bottom:1px;">ANOMALIES</div>
+              <div style="font-size:15px;font-weight:700;color:#f87171;">${d.anomaly_count}</div>
+            </div>
+            <div style="flex:1;min-width:60px;background:#0f172a;border:1px solid #1f2937;border-radius:6px;padding:6px;text-align:center;">
+              <div style="font-size:8px;color:#6b7280;margin-bottom:1px;">SCORE</div>
+              <div style="font-size:15px;font-weight:700;color:${col};">${d.risk_score}/100</div>
+            </div>
+          </div>
+          ${d.last_seen ? `<div style="font-size:9px;color:#4b5563;margin-top:6px;">Last seen: ${new Date(d.last_seen).toLocaleString()}</div>` : ''}
+        `;
+      } catch (err) {
+        out.textContent = '⚠ Error: ' + err.message;
+      }
+    }
+
+    // ── Traffic Auto-Simulator ───────────────────────────────────────────────
+    const SIM_SAMPLES = [
+      [{ "0": "192.168.1.45", "1": "93.184.216.34", "2": "TCP", "3": 54320, "4": 443, "5": 850 }],
+      [{ "0": "198.51.100.1", "1": "10.0.0.5", "2": "UDP", "3": 0, "4": 80, "5": 65000, "6": 9500 }],
+      [{ "0": "203.0.113.77", "1": "192.168.1.1", "2": "TCP", "3": 41337, "4": 8888, "5": 44 }],
+      [{ "0": "192.168.2.100", "1": "185.220.101.45", "2": "TCP", "3": 52800, "4": 4444, "5": 128 }],
+      [{ "0": "10.10.0.22", "1": "8.8.8.8", "2": "UDP", "3": 54001, "4": 53, "5": 48000 }]
+    ];
+    const SIM_NAMES = ['Normal HTTPS', 'DDoS Flood', 'Port Scan', 'Botnet C2', 'DNS Exfil'];
+    let simInterval = null;
+    let simIndex = 0;
+    let simSent = 0;
+
+    async function runSimStep() {
+      const payload = SIM_SAMPLES[simIndex % SIM_SAMPLES.length];
+      const name = SIM_NAMES[simIndex % SIM_NAMES.length];
+      simIndex++;
+      simSent++;
+      document.getElementById('simCounter').textContent =
+        `Sent ${simSent} requests \u00b7 Last: ${name}`;
+      try {
+        await fetch('/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+      } catch (_) { }
+    }
+
+    function toggleSimulator() {
+      const btn = document.getElementById('simBtn');
+      const status = document.getElementById('simStatus');
+      const counter = document.getElementById('simCounter');
+
+      if (simInterval) {
+        clearInterval(simInterval);
+        simInterval = null;
+        btn.textContent = '\u25b6 Start';
+        btn.style.background = 'linear-gradient(135deg,#c2410c,#b45309)';
+        status.textContent = `Stopped after ${simSent} request(s).`;
+        counter.style.display = 'none';
+      } else {
+        simSent = 0;
+        simIndex = 0;
+        btn.textContent = '\u23f9 Stop';
+        btn.style.background = 'linear-gradient(135deg,#7f1d1d,#b45309)';
+        status.textContent = 'Running \u2014 sending 1 sample every 1.5s\u2026';
+        counter.style.display = 'block';
+        runSimStep();
+        simInterval = setInterval(runSimStep, 1500);
+      }
+    }
+
+    // ─── Animated counter helper ──────────────────────────────────────────────
+    /**
+     * Animate a numeric chip from its current displayed value to `target`.
+     * duration: ms, formatFn: optional formatter (e.g. x => x + '%')
+     */
+    function animateValue(el, target, duration, formatFn) {
+      if (!el) return;
+      const fmt = formatFn || (v => Math.round(v).toLocaleString());
+      const start = parseFloat(String(el.textContent).replace(/[^0-9.]/g, '')) || 0;
+      const range = target - start;
+      const tStart = performance.now();
+
+      // trigger scale-flash on the chip element
+      el.classList.remove('chip-flash');
+      void el.offsetWidth; // reflow
+      el.classList.add('chip-flash');
+
+      function step(now) {
+        const elapsed = now - tStart;
+        const progress = Math.min(elapsed / duration, 1);
+        // ease-out cubic
+        const ease = 1 - Math.pow(1 - progress, 3);
+        el.textContent = fmt(start + range * ease);
+        if (progress < 1) requestAnimationFrame(step);
+      }
+      requestAnimationFrame(step);
+    }
+
+    // ─── Skeleton shimmer helpers ─────────────────────────────────────────
+    const CHIP_IDS = ['dsTotal', 'dsNormal', 'dsAnomalies', 'dsAnomalyRate', 'dsTotalBytes', 'dsAvgBytes'];
+
+    function showChipSkeletons() {
+      CHIP_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el._saved = el.textContent; el.classList.add('skeleton'); el.textContent = '0000'; }
+      });
+    }
+    function hideChipSkeletons() {
+      CHIP_IDS.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) { el.classList.remove('skeleton'); el.textContent = el._saved || '—'; }
+      });
+    }
+
+    // ─── Analyze Full Dataset (Reactive) ──────────────────────────────────
+    async function analyzeDataset() {
+      const btn = document.getElementById('analyzeBtn');
+      const status = document.getElementById('analyzeStatus');
+      const errEl = document.getElementById('dsError');
+      const overlay = document.getElementById('analyzeOverlay');
+      const progBar = document.getElementById('overlayProgressBar');
+      const progTxt = document.getElementById('overlayProgress');
+
+      // ─ 1. Show loading state ──────────────────────────────────────────
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span>Analyzing…';
+      status.textContent = '';
+      errEl.style.display = 'none';
+      overlay.classList.add('active');
+      showChipSkeletons();
+
+      // Fake incremental progress bar to give visual feedback during long ML run
+      let fakeProgress = 0;
+      const progInterval = setInterval(() => {
+        // Slow asymptotic approach to 85% — never reaches 100 until done
+        fakeProgress = fakeProgress + (85 - fakeProgress) * 0.07;
+        progBar.style.width = fakeProgress + '%';
+        if (fakeProgress > 30) progTxt.textContent = 'Running ML predictions on 5000 records…';
+        if (fakeProgress > 60) progTxt.textContent = 'Fetching analytics & chart data…';
+      }, 300);
+
+      const t0 = Date.now();
+
+      try {
+        // ─ 2. Fire both fetches in parallel for speed ────────────────────
+        const [res, aRes] = await Promise.all([
+          fetch('/analyze-dataset'),
+          fetch('/analytics')
+        ]);
+        const [d, analytics] = await Promise.all([res.json(), aRes.json()]);
+
+        if (!d.available || analytics.error) {
+          errEl.style.display = 'block';
+          errEl.textContent = '⚠ ' + (d.error || analytics.error || 'Analysis failed');
+          status.textContent = '';
+          return;
+        }
+
+        const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+
+        // ─ 3. Progress bar to 100% ────────────────────────────────────
+        clearInterval(progInterval);
+        progBar.style.width = '100%';
+        progTxt.textContent = 'Analysis complete!';
+        await new Promise(r => setTimeout(r, 350));
+
+        // ─ 4. Hide overlay & remove skeletons ────────────────────────
+        overlay.classList.remove('active');
+        hideChipSkeletons();
+
+        // ─ 5. Animated chip counters ─────────────────────────────────
+        const fmtB = b =>
+          b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' :
+            b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' :
+              (b / 1e3).toFixed(1) + ' KB';
+
+        // Use ground-truth labels if available, otherwise fallback to ML predictions
+        const normal_val = (d.label_normal !== undefined && (d.label_normal + d.label_anomaly) > 0) ? d.label_normal : d.normal_count;
+        const anomaly_val = (d.label_anomaly !== undefined && (d.label_normal + d.label_anomaly) > 0) ? d.label_anomaly : d.anomaly_count;
+        const rate_val = d.total > 0 ? (anomaly_val / d.total * 100) : 0;
+
+        animateValue(document.getElementById('dsTotal'), d.total, 800);
+        animateValue(document.getElementById('dsNormal'), normal_val, 800);
+        animateValue(document.getElementById('dsAnomalies'), anomaly_val, 800);
+        animateValue(document.getElementById('dsAnomalyRate'), rate_val, 800, v => v.toFixed(1) + '%');
+        // Bytes chips use string format — just set directly with flash
+        const totalBytesEl = document.getElementById('dsTotalBytes');
+        const avgBytesEl = document.getElementById('dsAvgBytes');
+        if (totalBytesEl) {
+          totalBytesEl.textContent = fmtB(d.total_bytes);
+          totalBytesEl.classList.remove('chip-flash'); void totalBytesEl.offsetWidth;
+          totalBytesEl.classList.add('chip-flash');
+        }
+        if (avgBytesEl) {
+          avgBytesEl.textContent = fmtB(d.avg_bytes);
+          avgBytesEl.classList.remove('chip-flash'); void avgBytesEl.offsetWidth;
+          avgBytesEl.classList.add('chip-flash');
+        }
+
+        // ─ 6. Chip danger/safe glow based on anomaly rate ──────────────
+        const rate = parseFloat(d.anomaly_rate);
+        const anomalyChip = document.getElementById('dsAnomalies')?.closest('.ds-chip');
+        if (anomalyChip) {
+          anomalyChip.classList.remove('chip-danger', 'chip-safe');
+          anomalyChip.classList.add(rate > 50 ? 'chip-danger' : 'chip-safe');
+        }
+        const normalChip = document.getElementById('dsNormal')?.closest('.ds-chip');
+        if (normalChip) {
+          normalChip.classList.remove('chip-danger', 'chip-safe');
+          normalChip.classList.add(rate > 50 ? 'chip-safe' : 'chip-danger');
+        }
+
+        // ─ 7. Protocol pills ───────────────────────────────────────────
+        const protoEl = document.getElementById('dsProtocols');
+        if (protoEl && analytics.protocols) {
+          protoEl.innerHTML = '';
+          for (const [proto, cnt] of Object.entries(analytics.protocols)) {
+            const pill = document.createElement('span');
+            pill.className = 'pill';
+            pill.style.color = '#a5b4fc';
+            pill.style.borderColor = '#334155';
+            pill.textContent = `${proto} (${cnt.toLocaleString()})`;
+            protoEl.appendChild(pill);
+          }
+        }
+
+        // ─ 8. Top IPs ────────────────────────────────────────────────
+        if (d.top_src_ips) {
+          const ipEl = document.getElementById('dsTopIPs');
+          if (ipEl) {
+            ipEl.innerHTML = '';
+            for (const [ip, cnt] of Object.entries(d.top_src_ips)) {
+              const pill = document.createElement('span');
+              pill.className = 'pill';
+              pill.style.fontFamily = 'monospace';
+              pill.style.borderColor = '#334155';
+              pill.style.color = '#94a3b8';
+              pill.textContent = `${ip} ×${cnt}`;
+              ipEl.appendChild(pill);
+            }
+          }
+        }
+
+        // ─ 9. Anomalous IPs block ──────────────────────────────────────
+        if (analytics.top_attackers && Object.keys(analytics.top_attackers).length > 0) {
+          const block = document.getElementById('dsAnomalousBlock');
+          const listEl = document.getElementById('dsAnomalousIPList');
+          block.style.display = 'block';
+          listEl.innerHTML = '';
+          for (const [ip, cnt] of Object.entries(analytics.top_attackers)) {
+            const pill = document.createElement('span');
+            pill.className = 'pill';
+            pill.style.fontFamily = 'monospace';
+            pill.style.color = '#f87171';
+            pill.style.borderColor = '#7f1d1d';
+            pill.textContent = `${ip} ×${cnt}`;
+            listEl.appendChild(pill);
+          }
+        }
+
+        // ─ 10. Traffic volume line chart ───────────────────────────────
+        datasetMode = true;  // lock out SSE stream updates on trafficChart
+        safeDestroyChart('trafficChart');
+        const ctxTraffic = document.getElementById('trafficChart');
+        const tCtx = ctxTraffic.getContext('2d');
+        const tFill = makeGradient(tCtx, 'rgba(56,189,248,');
+        // Compute data stats to choose linear vs log scale
+        const volValues = Object.values(analytics.volume_time);
+        const volMax = Math.max(...volValues);
+        const volMin = Math.min(...volValues.filter(v => v > 0));
+        const useLogScale = volMax > 0 && (volMax / (volMin || 1)) > 100;
+        window.myTrafficChart = new Chart(ctxTraffic, {
+          type: 'line',
+          data: {
+            labels: Object.keys(analytics.volume_time),
+            datasets: [{
+              label: 'Bytes per Minute', data: volValues,
+              borderColor: '#38bdf8', backgroundColor: tFill, fill: true, tension: 0.42,
+              borderWidth: 2, pointRadius: 2, pointHoverRadius: 6,
+              pointBackgroundColor: '#38bdf8', pointBorderColor: '#040f1e', pointBorderWidth: 2
+            }]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            animation: { duration: 600, easing: 'easeOutCubic' },
+            scales: {
+              x: { ...AXIS_STYLE, ticks: { ...AXIS_STYLE.ticks, maxRotation: 45, minRotation: 0, maxTicksLimit: 12, autoSkip: true } },
+              y: {
+                ...AXIS_STYLE,
+                type: useLogScale ? 'logarithmic' : 'linear',
+                beginAtZero: !useLogScale,
+                ticks: {
+                  ...AXIS_STYLE.ticks,
+                  maxTicksLimit: 7,
+                  callback: smartBytes
+                }
+              }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                ...CHART_THEME.tooltip,
+                callbacks: { label: ctx => ` ${smartBytes(ctx.parsed.y)} / min` }
+              }
+            }
+          }
+        });
+        const liveIndicator = ctxTraffic.parentElement.querySelector('.live-indicator');
+        const packetStream = ctxTraffic.parentElement.querySelector('.packet-stream');
+        const chartTitle = ctxTraffic.parentElement.querySelector('h2');
+        if (chartTitle) chartTitle.textContent = 'Traffic Volume Over Time (Dataset)';
+        if (liveIndicator) liveIndicator.style.display = 'none';
+        if (packetStream) packetStream.style.display = 'none';
+
+        // ─ 11. Custom New Attack Pattern Charts (Top 10) ───────────────
+        if (analytics.attack_patterns && Object.keys(analytics.attack_patterns).length > 0) {
+          document.getElementById('dsAttackPatternRow').style.display = 'flex';
+          renderAttackPatternPie(analytics.attack_patterns);
+          renderAttackPatternBar(analytics.attack_patterns);
+        } else {
+          document.getElementById('dsAttackPatternRow').style.display = 'none';
+        }
+
+        // ─ 12. Attack Severity bar chart ───────────────────────────────
+        safeDestroyChart('heatmapChart');
+        const ctxHeatmap = document.getElementById('heatmapChart');
+        const heatmapEmpty = document.getElementById('heatmapEmpty');
+        if (heatmapEmpty) heatmapEmpty.style.display = 'none';
+        window.myHeatmapChart = new Chart(ctxHeatmap, {
+          type: 'bar',
+          data: {
+            labels: ['Low', 'Medium', 'High'],
+            datasets: [{
+              data: [analytics.severity.LOW, analytics.severity.MEDIUM, analytics.severity.HIGH],
+              backgroundColor: [CHART_THEME.green + 'CC', CHART_THEME.yellow + 'CC', CHART_THEME.red + 'CC'],
+              borderColor: [CHART_THEME.green, CHART_THEME.yellow, CHART_THEME.red],
+              borderWidth: 1, borderRadius: 8, borderSkipped: false,
+              barThickness: 52, maxBarThickness: 80
+            }]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            animation: { duration: 600, easing: 'easeOutCubic' },
+            layout: { padding: { left: 8, right: 8, top: 8 } },
+            scales: {
+              x: { ...AXIS_STYLE, grid: { display: false }, offset: true },
+              y: {
+                ...AXIS_STYLE, beginAtZero: true,
+                ticks: { ...AXIS_STYLE.ticks, maxTicksLimit: 6, callback: smartNum }
+              }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                ...CHART_THEME.tooltip,
+                callbacks: { label: ctx => ` Events: ${ctx.parsed.y.toLocaleString()}` }
+              }
+            }
+          }
+        });
+        const heatmapH2 = ctxHeatmap.parentElement.querySelector('h2');
+        const heatmapSpan = ctxHeatmap.parentElement.querySelector('span');
+        if (heatmapH2) heatmapH2.textContent = 'Attack Severity Classification';
+        if (heatmapSpan) heatmapSpan.textContent = 'Dataset ground-truth labels';
+
+        // ─ 12. Anomaly doughnut + protocol bar (slideDown reveal) ────────
+        const chartsRow = document.getElementById('dsChartsRow');
+        if (chartsRow) {
+          chartsRow.style.display = 'flex';
+          chartsRow.classList.remove('chart-row-visible');
+          void chartsRow.offsetWidth; // reflow
+          chartsRow.classList.add('chart-row-visible');
+        }
+        renderAnomalyDonut(d.normal_count, d.anomaly_count);
+        if (analytics.protocols && Object.keys(analytics.protocols).length > 0) {
+          renderProtocolBar(analytics.protocols);
+        }
+
+        status.textContent = `✅ Analyzed ${Number(d.records_predicted).toLocaleString()} records in ${elapsed}s`;
+        btn.innerHTML = '🔍 Analyze Dataset';
+
+      } catch (err) {
+        errEl.style.display = 'block';
+        errEl.textContent = '⚠ Network error: ' + err.message;
+        status.textContent = '';
+        btn.innerHTML = '🔍 Analyze Dataset';
+      } finally {
+        clearInterval(progInterval);
+        progBar.style.width = '0%'; // reset for next run
+        overlay.classList.remove('active');
+        hideChipSkeletons();
+        btn.disabled = false;
+      }
+    }
+
+    // ── Attack Simulation ─────────────────────────────────────────────────────
+    const ATTACK_SIM = {
+      normal: {
+        label: 'Normal Web Traffic (HTTPS)',
+        payload: [{ "0": "192.168.1.45", "1": "93.184.216.34", "2": "TCP", "3": 54320, "4": 443, "5": 850 }]
+      },
+      ddos: {
+        label: 'DDoS UDP Flood',
+        payload: [{ "0": "198.51.100.1", "1": "10.0.0.5", "2": "UDP", "3": 0, "4": 80, "5": 65000, "6": 9500 }]
+      },
+      portscan: {
+        label: 'Port Scan (TCP SYN)',
+        payload: [{ "0": "203.0.113.77", "1": "192.168.1.1", "2": "TCP", "3": 41337, "4": 8888, "5": 44 }]
+      },
+      botnet: {
+        label: 'Botnet C2 Beacon',
+        payload: [{ "0": "192.168.2.100", "1": "185.220.101.45", "2": "TCP", "3": 52800, "4": 4444, "5": 128 }]
+      }
+    };
+
+    async function runAttackSim(type) {
+      const sim = ATTACK_SIM[type];
+      const statusEl = document.getElementById('simAttackStatus');
+      const resultEl = document.getElementById('simAttackResult');
+
+      statusEl.textContent = `⏳ Sending ${sim.label} payload…`;
+      resultEl.style.display = 'none';
+
+      try {
+        const res = await fetch('/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sim.payload)
+        });
+        const d = await res.json();
+
+        const isAnomaly = d.status === 'ANOMALY';
+        const sevText = (d.severity || 'LOW').toUpperCase();
+        const sevPalette = {
+          HIGH: { bg: '#7f1d1d', color: '#fca5a5', border: '#dc2626' },
+          MEDIUM: { bg: '#451a03', color: '#fbbf24', border: '#f59e0b' },
+          LOW: { bg: '#14532d', color: '#4ade80', border: '#16a34a' },
+        };
+        const sev = sevPalette[sevText] || sevPalette.LOW;
+
+        const labelEl = document.getElementById('simAttackLabel');
+        const sevEl = document.getElementById('simAttackSev');
+        const reasonsEl = document.getElementById('simAttackReasons');
+
+        labelEl.textContent = isAnomaly ? '🔴 Feature Anomaly Detected' : '🟢 Normal Traffic';
+        labelEl.style.color = isAnomaly ? '#f87171' : '#4ade80';
+
+        sevEl.textContent = sevText;
+        sevEl.style.background = sev.bg;
+        sevEl.style.color = sev.color;
+        sevEl.style.border = `1px solid ${sev.border}`;
+
+        reasonsEl.innerHTML = '';
+        (d.reasoning || ['No specific patterns observed']).forEach(r => {
+          const li = document.createElement('li');
+          li.textContent = r;
+          reasonsEl.appendChild(li);
+        });
+
+        statusEl.textContent = `✓ ${sim.label} → ${d.status} (${sevText})`;
+        resultEl.style.display = 'block';
+
+      } catch (err) {
+        statusEl.textContent = '⚠ Request failed: ' + err.message;
+      }
+    }
+
+    // Initialize charts on load
+    initChart();
+
+    // ─── Cyber Network Background Particles ───────────────────────────────
+    function initCybergonBg() {
+      const canvas = document.getElementById('bgCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      let width, height;
+      let particles = [];
+      const numParticles = 40; // lightweight
+
+      function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+      }
+
+      window.addEventListener('resize', resize);
+      resize();
+
+      class Particle {
+        constructor() {
+          this.x = Math.random() * width;
+          this.y = Math.random() * height;
+          this.vx = (Math.random() - 0.5) * 0.4;
+          this.vy = (Math.random() - 0.5) * 0.4;
+          this.radius = Math.random() * 1.5 + 0.5;
+        }
+        update() {
+          this.x += this.vx;
+          this.y += this.vy;
+          if (this.x < 0 || this.x > width) this.vx = -this.vx;
+          if (this.y < 0 || this.y > height) this.vy = -this.vy;
+        }
+        draw(ctx) {
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+          ctx.fillStyle = '#00b4ff';
+          ctx.fill();
+        }
+      }
+
+      for (let i = 0; i < numParticles; i++) {
+        particles.push(new Particle());
+      }
+
+      function animateBg() {
+        ctx.clearRect(0, 0, width, height);
+
+        // Update & Draw particles
+        particles.forEach(p => {
+          p.update();
+          p.draw(ctx);
+        });
+
+        // Draw connections
+        ctx.lineWidth = 0.5;
+        for (let i = 0; i < numParticles; i++) {
+          for (let j = i + 1; j < numParticles; j++) {
+            const dx = particles[i].x - particles[j].x;
+            const dy = particles[i].y - particles[j].y;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+
+            if (dist < 150) {
+              const alpha = 1 - (dist / 150);
+              ctx.strokeStyle = `rgba(0, 180, 255, ${alpha * 0.5})`;
+              ctx.beginPath();
+              ctx.moveTo(particles[i].x, particles[i].y);
+              ctx.lineTo(particles[j].x, particles[j].y);
+              ctx.stroke();
+            }
+          }
+        }
+        requestAnimationFrame(animateBg);
+      }
+      animateBg();
+    }
+    initCybergonBg();
+  </script>
+</body>
+
+</html>

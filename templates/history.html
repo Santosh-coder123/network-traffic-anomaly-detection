@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Full History</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<h1>Complete History</h1>
+<button class="btn-white" onclick="window.location.href='/'">← Back</button>
+
+<div style="margin-top:10px;">
+  <button onclick="filterHistory('all')">All</button>
+  <button onclick="filterHistory('high')">High</button>
+  <button onclick="filterHistory('medium')">Medium</button>
+  <button onclick="filterHistory('low')">Low</button>
+  <button onclick="downloadCSV()">Export CSV</button>
+</div>
+
+<table>
+<thead>
+  <tr>
+    <th>Time</th>
+    <th>Pred</th>
+    <th>Severity</th>
+    <th>Score</th>
+    <th>Pkt</th>
+    <th>Src IP</th>
+    <th>Shodan</th>
+  </tr>
+</thead>
+<tbody id="historyBody"></tbody>
+</table>
+
+
+<script>
+let historyData=[];
+
+function render(list){
+  const tbody=document.getElementById("historyBody");
+  tbody.innerHTML="";
+
+  list.forEach(e=>{
+    const s=e.score?e.score.toFixed(3):"";
+    tbody.innerHTML+=`
+      <tr>
+        <td>${e.timestamp||""}</td>
+        <td>${e.prediction}</td>
+        <td>${e.severity}</td>
+        <td>${s}</td>
+        <td>${e.packet_size||""}</td>
+        <td>${e.src_ip||""}</td>
+        <td>${e.shodan||""}</td>
+      </tr>`;
+  });
+}
+
+function filterHistory(level){
+  if(level==="all") return render(historyData);
+  const f=historyData.filter(e=> (e.severity||"")===level);
+  render(f);
+}
+
+
+// CSV
+function downloadCSV(){
+  let csv="time,prediction,severity,score,pkt,src_ip,shodan\n";
+  historyData.forEach(e=>{
+    csv+=`${e.timestamp},${e.prediction},${e.severity},${e.score},${e.packet_size},${e.src_ip},${e.shodan}\n`;
+  });
+
+  const blob=new Blob([csv],{type:"text/csv"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;
+  a.download="history.csv";
+  a.click();
+}
+
+async function load(){
+  const r=await fetch('/stats');
+  historyData=await r.json();
+  render(historyData.slice().reverse());
+}
+load();
+</script>
+
+</body>
+</html>
